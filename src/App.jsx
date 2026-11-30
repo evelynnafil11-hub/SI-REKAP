@@ -789,6 +789,13 @@ export default function App() {
         </div>
       </main>
 
+      <footer className="bg-white/90 border-t border-blue-100 py-4 px-4 sm:px-6 text-xs text-slate-500">
+        <div className="max-w-3xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-2 text-center sm:text-left">
+          <span>SI-REKAP • PT PLN ULP Tulungagung</span>
+          <span>© 2026 Rekapan Dokumentasi Eviden • Developed by PKL SKOMDA 2026</span>
+        </div>
+      </footer>
+
       {previewImage && (
         <div
           onClick={() => setPreviewImage(null)}
