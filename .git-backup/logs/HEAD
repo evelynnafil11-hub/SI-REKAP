@@ -1,0 +1,5 @@
+0000000000000000000000000000000000000000 cc6e1d80138cd9a727e497f09de6cca4ebb27118 evelynnafil11-hub <your-email@example.com> 1794877090 +0700	commit (initial): first commit
+cc6e1d80138cd9a727e497f09de6cca4ebb27118 10da275ceadb92a49f1c66a8e154cd29008e6de1 evelynnafil11-hub <your-email@example.com> 1794877930 +0700	commit: fix: tambah gitignore dan hapus node_modules
+10da275ceadb92a49f1c66a8e154cd29008e6de1 3a0dc3277f3278f000b29014be5b8311a59179b1 evelynnafil11-hub <your-email@example.com> 1794878347 +0700	commit: fix: pindahkan logoplnremove.png ke folder public
+3a0dc3277f3278f000b29014be5b8311a59179b1 a562e50092456659d26974eacdf2ed3f279c9a47 evelynnafil11-hub <your-email@example.com> 1795760999 +0700	commit: update gas url dan payload
+a562e50092456659d26974eacdf2ed3f279c9a47 bb414286b82351dd2b8caaae0ac1c5a5dafe99e5 Evelyn <elynafil@gmail.com> 1795766885 +0700	commit (amend): update gas url dan payload
