@@ -202,9 +202,9 @@ export default function App() {
     e.target.value = '';
   };
 
-  const handleCameraCapture = (capturedFile) => {
-    processImageFile(capturedFile, { skipExtract: true });
-  };
+const handleCameraCapture = (capturedFile) => {
+  processImageFile(capturedFile, { skipExtract: false });
+};
 
   const handleUpdateFileField = (idToUpdate, field, value) => {
     setSelectedFiles((prev) =>
