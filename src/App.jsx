@@ -19,6 +19,7 @@ import {
   Eye,
   ZoomIn,
 } from 'lucide-react';
+import CameraModal from './components/CameraModal';
 
 const EVIDEN_FORM_ACTION_URL =
   'https://docs.google.com/forms/d/e/1FAIpQLScNW-vwlaPLm0l5wyGr9WcIycmpS8MxH1iRJG9TFdV4S4IsEw/formResponse';
@@ -115,6 +116,7 @@ export default function App() {
 
   const [namaPetugas, setNamaPetugas] = useState('');
   const [selectedFiles, setSelectedFiles] = useState([]);
+  const [isCameraOpen, setIsCameraOpen] = useState(false);
   const [loading, setLoading] = useState(false);
   const [uploadProgress, setUploadProgress] = useState({ current: 0, total: 0 });
 
@@ -139,60 +141,69 @@ export default function App() {
   const GOOGLE_DRIVE_URL =
     'https://drive.google.com/drive/folders/1gIt1Suh_QBwrV14n2x_VZh7oM1mxC8Zn?usp=sharing';
 
+  const processImageFile = (file, options = {}) => {
+    const { skipExtract = false } = options;
+    const reader = new FileReader();
+    reader.onloadend = async () => {
+      const fileId = `${Date.now()}-${Math.random().toString(36).substring(2, 9)}`;
+      const base64Url = reader.result;
+
+      setSelectedFiles((prev) => [
+        ...prev,
+        {
+          id: fileId,
+          file,
+          previewUrl: base64Url,
+          isExtracting: !skipExtract,
+          username: '',
+          rating: '5',
+          reviewDate: '',
+          reviewTime: '',
+          reviewText: '',
+        },
+      ]);
+
+      if (skipExtract) return;
+
+      try {
+        const hasil = await ekstrakDataScreenshot(base64Url);
+        setSelectedFiles((prev) =>
+          prev.map((item) =>
+            item.id === fileId
+              ? {
+                  ...item,
+                  isExtracting: false,
+                  username: hasil.username || '',
+                  rating: hasil.rating ? String(hasil.rating) : '5',
+                  reviewDate: hasil.reviewDate || '',
+                  reviewTime: hasil.reviewTime || '',
+                  reviewText: hasil.reviewText || '',
+                }
+              : item
+          )
+        );
+      } catch (err) {
+        console.error('Ekstraksi gagal:', err);
+        setSelectedFiles((prev) =>
+          prev.map((item) =>
+            item.id === fileId ? { ...item, isExtracting: false } : item
+          )
+        );
+      }
+    };
+    reader.readAsDataURL(file);
+  };
+
   const handleFileChange = (e) => {
     const files = Array.from(e.target.files);
     if (files.length > 0) {
-      files.forEach((file) => {
-        const reader = new FileReader();
-        reader.onloadend = async () => {
-          const fileId = `${Date.now()}-${Math.random().toString(36).substring(2, 9)}`;
-          const base64Url = reader.result;
-
-          setSelectedFiles((prev) => [
-            ...prev,
-            {
-              id: fileId,
-              file,
-              previewUrl: base64Url,
-              isExtracting: true,
-              username: '',
-              rating: '5',
-              reviewDate: '',
-              reviewTime: '',
-              reviewText: '',
-            },
-          ]);
-
-          try {
-            const hasil = await ekstrakDataScreenshot(base64Url);
-            setSelectedFiles((prev) =>
-              prev.map((item) =>
-                item.id === fileId
-                  ? {
-                      ...item,
-                      isExtracting: false,
-                      username: hasil.username || '',
-                      rating: hasil.rating ? String(hasil.rating) : '5',
-                      reviewDate: hasil.reviewDate || '',
-                      reviewTime: hasil.reviewTime || '',
-                      reviewText: hasil.reviewText || '',
-                    }
-                  : item
-              )
-            );
-          } catch (err) {
-            console.error('Ekstraksi gagal:', err);
-            setSelectedFiles((prev) =>
-              prev.map((item) =>
-                item.id === fileId ? { ...item, isExtracting: false } : item
-              )
-            );
-          }
-        };
-        reader.readAsDataURL(file);
-      });
+      files.forEach((file) => processImageFile(file, { skipExtract: false }));
     }
     e.target.value = '';
+  };
+
+  const handleCameraCapture = (capturedFile) => {
+    processImageFile(capturedFile, { skipExtract: true });
   };
 
   const handleUpdateFileField = (idToUpdate, field, value) => {
@@ -430,28 +441,46 @@ export default function App() {
                     <label className="block text-sm font-semibold text-slate-700">
                       Foto Dokumentasi {selectedFiles.length > 0 && `(${selectedFiles.length} foto)`}
                     </label>
-                    <span className="text-xs text-slate-400">Bisa upload lebih dari satu foto</span>
+                    <span className="text-xs text-slate-400">Kamera langsung atau galeri HP</span>
                   </div>
 
                   {selectedFiles.length === 0 ? (
-                    <label className="group cursor-pointer flex flex-col items-center justify-center p-8 border-2 border-dashed border-sky-200 bg-sky-50/40 hover:bg-sky-50 hover:border-[#1665B8] rounded-2xl transition-all text-center">
-                      <div className="w-14 h-14 rounded-2xl bg-white text-[#1665B8] shadow-sm border border-sky-100 flex items-center justify-center mb-3 group-hover:scale-105 group-hover:bg-[#1665B8] group-hover:text-white transition-all">
-                        <Camera className="w-7 h-7" />
-                      </div>
-                      <span className="text-sm font-semibold text-slate-700 group-hover:text-[#1665B8] transition-colors">
-                        Klik untuk pilih atau ambil beberapa foto
-                      </span>
-                      <span className="text-xs text-slate-400 mt-1">
-                        Otomatis tersimpan ke folder bulan aktif
-                      </span>
-                      <input
-                        type="file"
-                        accept="image/*"
-                        multiple
-                        onChange={handleFileChange}
-                        className="hidden"
-                      />
-                    </label>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <button
+                        type="button"
+                        onClick={() => setIsCameraOpen(true)}
+                        className="group cursor-pointer flex flex-col items-center justify-center p-6 border-2 border-dashed border-blue-300 bg-blue-50/60 hover:bg-blue-50 hover:border-[#1665B8] rounded-2xl transition-all text-center"
+                      >
+                        <div className="w-12 h-12 rounded-2xl bg-white text-[#1665B8] shadow-sm border border-blue-100 flex items-center justify-center mb-2.5 group-hover:scale-105 group-hover:bg-[#1665B8] group-hover:text-white transition-all">
+                          <Camera className="w-6 h-6" />
+                        </div>
+                        <span className="text-sm font-semibold text-[#0F5298]">
+                          Kamera Langsung
+                        </span>
+                        <span className="text-[11px] text-slate-500 mt-1">
+                          Stempel waktu & titik lokasi otomatis
+                        </span>
+                      </button>
+
+                      <label className="group cursor-pointer flex flex-col items-center justify-center p-6 border-2 border-dashed border-sky-200 bg-sky-50/40 hover:bg-sky-50 hover:border-[#1665B8] rounded-2xl transition-all text-center">
+                        <div className="w-12 h-12 rounded-2xl bg-white text-[#1665B8] shadow-sm border border-sky-100 flex items-center justify-center mb-2.5 group-hover:scale-105 group-hover:bg-[#1665B8] group-hover:text-white transition-all">
+                          <ImageIcon className="w-6 h-6" />
+                        </div>
+                        <span className="text-sm font-semibold text-slate-700 group-hover:text-[#1665B8] transition-colors">
+                          Upload dari HP
+                        </span>
+                        <span className="text-[11px] text-slate-500 mt-1">
+                          Pilih satu atau beberapa foto dari galeri
+                        </span>
+                        <input
+                          type="file"
+                          accept="image/*"
+                          multiple
+                          onChange={handleFileChange}
+                          className="hidden"
+                        />
+                      </label>
+                    </div>
                   ) : (
                     <div className="rounded-2xl border border-slate-200 bg-slate-50 p-3.5 shadow-inner space-y-4">
                       <div className="space-y-3 max-h-96 overflow-y-auto pr-1">
@@ -601,7 +630,7 @@ export default function App() {
                         ))}
                       </div>
 
-                      <div className="flex items-center justify-between pt-2 border-t border-slate-200/80 text-xs">
+                      <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-200/80 text-xs">
                         <button
                           type="button"
                           onClick={handleClearAllFiles}
@@ -609,17 +638,27 @@ export default function App() {
                         >
                           Hapus Semua
                         </button>
-                        <label className="inline-flex items-center gap-1.5 bg-sky-100/80 hover:bg-sky-200/80 text-[#0F5298] font-semibold px-3 py-1.5 rounded-lg cursor-pointer transition-colors">
-                          <ImageIcon className="w-3.5 h-3.5" />
-                          <span>+ Tambah Foto Lagi</span>
-                          <input
-                            type="file"
-                            accept="image/*"
-                            multiple
-                            onChange={handleFileChange}
-                            className="hidden"
-                          />
-                        </label>
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => setIsCameraOpen(true)}
+                            className="inline-flex items-center gap-1.5 bg-[#1665B8] hover:bg-[#0F5298] text-white font-semibold px-3 py-1.5 rounded-lg transition-colors"
+                          >
+                            <Camera className="w-3.5 h-3.5" />
+                            <span>+ Kamera</span>
+                          </button>
+                          <label className="inline-flex items-center gap-1.5 bg-sky-100/80 hover:bg-sky-200/80 text-[#0F5298] font-semibold px-3 py-1.5 rounded-lg cursor-pointer transition-colors">
+                            <ImageIcon className="w-3.5 h-3.5" />
+                            <span>+ Galeri HP</span>
+                            <input
+                              type="file"
+                              accept="image/*"
+                              multiple
+                              onChange={handleFileChange}
+                              className="hidden"
+                            />
+                          </label>
+                        </div>
                       </div>
                     </div>
                   )}
@@ -796,6 +835,12 @@ export default function App() {
         </div>
       </footer>
 
+      <CameraModal
+        isOpen={isCameraOpen}
+        onClose={() => setIsCameraOpen(false)}
+        onCapture={handleCameraCapture}
+      />
+
       {previewImage && (
         <div
           onClick={() => setPreviewImage(null)}
@@ -860,13 +905,6 @@ export default function App() {
             >
               Tutup
             </button>
-
-            <footer className="bg-white/90 border-t border-blue-100 py-4 px-4 sm:px-6 text-center text-xs text-slate-500">
-        <div className="max-w-3xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-2">
-          <span>SI-REKAP • PT PLN ULP Tulungagung</span>
-          <span>© 2026 Rekapan Dokumentasi Eviden . Developed by PKL SKOMDA 2026</span>
-        </div>
-      </footer>
           </div>
         </div>
       )}
