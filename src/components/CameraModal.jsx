@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { drawPhotoWatermark, formatPhotoTimestamp } from '../utils/photoWatermark';
 
 export default function CameraModal({ isOpen, onClose, onCapture }) {
   const videoRef = useRef(null);
@@ -14,18 +15,7 @@ export default function CameraModal({ isOpen, onClose, onCapture }) {
 
   // Format waktu WIB real-time
   const formatTimestamp = () => {
-    const now = new Date();
-    const tanggal = now.toLocaleDateString('id-ID', {
-      day: '2-digit',
-      month: 'long',
-      year: 'numeric',
-    });
-    const jam = now.toLocaleTimeString('id-ID', {
-      hour: '2-digit',
-      minute: '2-digit',
-      second: '2-digit',
-    });
-    return `${tanggal} • ${jam} WIB`;
+    return formatPhotoTimestamp();
   };
 
   // Update jam setiap detik saat modal terbuka
@@ -136,25 +126,6 @@ export default function CameraModal({ isOpen, onClose, onCapture }) {
     };
   }, [isOpen, facingMode]);
 
-  // Bungkus teks panjang supaya tidak terpotong di canvas
-  const wrapTextLines = (ctx, text, maxWidth) => {
-    const words = text.split(' ');
-    const lines = [];
-    let currentLine = '';
-
-    words.forEach((word) => {
-      const testLine = currentLine ? `${currentLine} ${word}` : word;
-      if (ctx.measureText(testLine).width > maxWidth && currentLine) {
-        lines.push(currentLine);
-        currentLine = word;
-      } else {
-        currentLine = testLine;
-      }
-    });
-    if (currentLine) lines.push(currentLine);
-    return lines;
-  };
-
   // Jepret foto + tempel watermark tanggal, jam, dan lokasi
   const handleTakePhoto = () => {
     const video = videoRef.current;
@@ -182,36 +153,10 @@ export default function CameraModal({ isOpen, onClose, onCapture }) {
     }
 
     // Siapkan isi watermark
-    const timestampLine = formatTimestamp();
-    const coordLine = coords
-      ? `GPS: ${coords.latitude.toFixed(6)}, ${coords.longitude.toFixed(6)}`
-      : 'GPS: Koordinat tidak tersedia';
-    const locationLine = `Lokasi: ${address}`;
-
-    const fontSize = Math.max(16, Math.round(width * 0.022));
-    const lineHeight = Math.round(fontSize * 1.4);
-    const padding = Math.round(fontSize * 0.9);
-    const boxMaxWidth = width - padding * 2;
-
-    ctx.font = `600 ${fontSize}px sans-serif`;
-
-    const wrappedLocation = wrapTextLines(ctx, locationLine, boxMaxWidth - padding * 2);
-    const allLines = [timestampLine, ...wrappedLocation, coordLine];
-
-    const boxHeight = allLines.length * lineHeight + padding * 1.4;
-    const boxY = height - boxHeight - padding;
-
-    // Kotak latar gelap semi-transparan di bagian bawah foto
-    ctx.fillStyle = 'rgba(15, 23, 42, 0.68)';
-    ctx.beginPath();
-    ctx.roundRect(padding, boxY, boxMaxWidth, boxHeight, 12);
-    ctx.fill();
-
-    // Tulis teks watermark putih bersih
-    ctx.fillStyle = '#FFFFFF';
-    ctx.textBaseline = 'top';
-    allLines.forEach((line, idx) => {
-      ctx.fillText(line, padding * 1.8, boxY + padding * 0.7 + idx * lineHeight);
+    drawPhotoWatermark(ctx, width, height, {
+      timestamp: formatTimestamp(),
+      address,
+      coords,
     });
 
     canvas.toBlob(

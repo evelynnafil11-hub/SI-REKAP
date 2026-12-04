@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { createWatermarkedImageDataUrl } from './utils/photoWatermark';
 import {
   Upload,
   Camera,
@@ -24,6 +25,58 @@ import CameraModal from './components/CameraModal';
 const EVIDEN_FORM_ACTION_URL =
   'https://docs.google.com/forms/d/e/1FAIpQLScNW-vwlaPLm0l5wyGr9WcIycmpS8MxH1iRJG9TFdV4S4IsEw/formResponse';
 const EVIDEN_UNIT_DEFAULT = 'UP3 KEDIRI - ULP TULUNGAGUNG';
+const DAFTAR_NAMA_PETUGAS = [
+  'ABDI GOGOT',
+  'ACHMAD TONI',
+  'ADE PUTRO EKO ABU',
+  'AGUS BUDIANTO',
+  'ALFAN NURCAHYO',
+  'ANDREAN FEBIANSAH',
+  'ANGGA KURNIAWAN',
+  'ANGGA PRASETYO',
+  'BAGUS APRIANTO',
+  'BUDI SATRIO',
+  'DANANG CAKRA',
+  'DANI MISHBAHUL',
+  'DEDDY ISKANDAR',
+  'DEDY NURBIDAYAT',
+  'DINI WULANDARI',
+  "EDY RIFA'I",
+  'EGI DIAN ATARENO',
+  'EKO IRIMANTO',
+  'EKO WINARNO',
+  'ERICH SULISTYONO',
+  'FAISA DWI BEKTI',
+  'FARID APRILIANO',
+  'FENDIKA GALIH',
+  'FIKRI JULIANDIKA',
+  'FIKRI VONDA SAKILA',
+  'FREDI SUSANTO',
+  'HENDRA SETYO',
+  'HENDRAK SURYA',
+  'HENDRIK SETIYO',
+  'HUZAEN DWI',
+  'IMAM MASRUKIN',
+  'JOHAN ARDIANSYAH',
+  'KHAFID SYAHROWI',
+  'KRISTIAN WAHYUDI',
+  'LILIK SRIANI',
+  'MOHAMMAD',
+  'MUHAMMAD IQBAL',
+  'PURNOMO',
+  'RUDI TRI AGUNG',
+  'SANDI NUR',
+  'SETYA DARMAWAN',
+  'SUDARMANTO',
+  'YANIS RUDIANSYAH',
+  'YOYOK PRASTYO',
+  'YUNANI SASONGKO',
+  'ZAKARIA ADIT',
+  'ZENEDINE DANI',
+  'DIO',
+  'DENI',
+  'IMAN',
+].sort((a, b) => a.localeCompare(b, 'id-ID'));
 
 function pecahTanggalEviden(dateStr) {
   const [mm, dd, yyyy] = (dateStr || '').split('/');
@@ -115,6 +168,7 @@ export default function App() {
   const [activeView, setActiveView] = useState('petugas');
 
   const [namaPetugas, setNamaPetugas] = useState('');
+  const [isNamaDropdownOpen, setIsNamaDropdownOpen] = useState(false);
   const [selectedFiles, setSelectedFiles] = useState([]);
   const [isCameraOpen, setIsCameraOpen] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -140,9 +194,12 @@ export default function App() {
     'https://docs.google.com/spreadsheets/d/1hPqeWYXWN6kJXHBhDHPhRoDEt-B5RTOWgIeDRDhThOw/edit?usp=sharing';
   const GOOGLE_DRIVE_URL =
     'https://drive.google.com/drive/folders/1gIt1Suh_QBwrV14n2x_VZh7oM1mxC8Zn?usp=sharing';
+  const filteredNamaPetugas = DAFTAR_NAMA_PETUGAS.filter((nama) =>
+    nama.toLocaleLowerCase('id-ID').startsWith(namaPetugas.trim().toLocaleLowerCase('id-ID'))
+  );
 
   const processImageFile = (file, options = {}) => {
-    const { skipExtract = false } = options;
+    const { skipExtract = false, addWatermark = false } = options;
     const reader = new FileReader();
     reader.onloadend = async () => {
       const fileId = `${Date.now()}-${Math.random().toString(36).substring(2, 9)}`;
@@ -155,6 +212,8 @@ export default function App() {
           file,
           previewUrl: base64Url,
           isExtracting: !skipExtract,
+          isWatermarking: addWatermark,
+          watermarkError: '',
           username: '',
           rating: '5',
           reviewDate: '',
@@ -162,6 +221,34 @@ export default function App() {
           reviewText: '',
         },
       ]);
+
+      if (addWatermark) {
+        // Keep AI extraction on the original image so the watermark cannot cover rating text.
+        createWatermarkedImageDataUrl(file)
+          .then((watermarkedImage) =>
+            setSelectedFiles((prev) =>
+              prev.map((item) =>
+                item.id === fileId
+                  ? { ...item, previewUrl: watermarkedImage, isWatermarking: false }
+                  : item
+              )
+            )
+          )
+          .catch((err) => {
+            console.error('Pemberian watermark gagal:', err);
+            setSelectedFiles((prev) =>
+              prev.map((item) =>
+                item.id === fileId
+                  ? {
+                      ...item,
+                      isWatermarking: false,
+                      watermarkError: 'Watermark gagal dibuat. Hapus foto ini lalu coba unggah ulang.',
+                    }
+                  : item
+              )
+            );
+          });
+      }
 
       if (skipExtract) return;
 
@@ -197,7 +284,9 @@ export default function App() {
   const handleFileChange = (e) => {
     const files = Array.from(e.target.files);
     if (files.length > 0) {
-      files.forEach((file) => processImageFile(file, { skipExtract: false }));
+      files.forEach((file) =>
+        processImageFile(file, { skipExtract: false, addWatermark: true })
+      );
     }
     e.target.value = '';
   };
@@ -237,9 +326,15 @@ const handleCameraCapture = (capturedFile) => {
       return;
     }
 
-    if (selectedFiles.some((item) => item.isExtracting)) {
+    if (selectedFiles.some((item) => item.isExtracting || item.isWatermarking)) {
       setModalType('error');
-      setModalMessage('Tunggu proses baca otomatis screenshot selesai terlebih dahulu.');
+      setModalMessage('Tunggu proses watermark dan baca otomatis screenshot selesai terlebih dahulu.');
+      return;
+    }
+
+    if (selectedFiles.some((item) => item.watermarkError)) {
+      setModalType('error');
+      setModalMessage('Ada foto yang belum berhasil diberi watermark. Hapus foto tersebut lalu unggah ulang.');
       return;
     }
 
@@ -310,6 +405,7 @@ const handleCameraCapture = (capturedFile) => {
       );
       setSelectedFiles([]);
       setNamaPetugas('');
+      setIsNamaDropdownOpen(false);
     } catch (err) {
       setLoading(false);
       setUploadProgress({ current: 0, total: 0 });
@@ -429,10 +525,51 @@ const handleCameraCapture = (capturedFile) => {
                     <input
                       type="text"
                       value={namaPetugas}
-                      onChange={(e) => setNamaPetugas(e.target.value)}
+                      onFocus={() => setIsNamaDropdownOpen(true)}
+                      onBlur={() => setTimeout(() => setIsNamaDropdownOpen(false), 150)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Escape') setIsNamaDropdownOpen(false);
+                      }}
+                      onChange={(e) => {
+                        setNamaPetugas(e.target.value);
+                        setIsNamaDropdownOpen(true);
+                      }}
+                      role="combobox"
+                      aria-autocomplete="list"
+                      aria-expanded={isNamaDropdownOpen}
+                      aria-controls="nama-petugas-options"
                       placeholder="Ketik nama lengkap petugas..."
                       className="w-full pl-11 pr-4 py-3.5 bg-slate-50/70 border border-slate-200 rounded-2xl text-slate-800 font-medium placeholder:text-slate-400 placeholder:font-normal focus:bg-white focus:border-[#1665B8] focus:ring-4 focus:ring-blue-500/10 outline-none transition-all uppercase"
                     />
+                    {isNamaDropdownOpen && (
+                      <ul
+                        id="nama-petugas-options"
+                        role="listbox"
+                        className="absolute z-30 mt-1 max-h-60 w-full overflow-y-auto rounded-xl border border-slate-200 bg-white py-1 shadow-lg"
+                      >
+                        {filteredNamaPetugas.length > 0 ? (
+                          filteredNamaPetugas.map((nama) => (
+                            <li key={nama} role="option" aria-selected={nama === namaPetugas}>
+                              <button
+                                type="button"
+                                onMouseDown={(e) => e.preventDefault()}
+                                onClick={() => {
+                                  setNamaPetugas(nama);
+                                  setIsNamaDropdownOpen(false);
+                                }}
+                                className="w-full px-4 py-2 text-left text-sm text-slate-700 hover:bg-blue-50 hover:text-[#0F5298]"
+                              >
+                                {nama}
+                              </button>
+                            </li>
+                          ))
+                        ) : (
+                          <li className="px-4 py-2 text-sm text-slate-500">
+                            Tidak ada nama yang cocok.
+                          </li>
+                        )}
+                      </ul>
+                    )}
                   </div>
                 </div>
 
@@ -515,12 +652,19 @@ const handleCameraCapture = (capturedFile) => {
                                   <span className="text-xs font-bold text-slate-700 block truncate">
                                     Foto #{idx + 1}
                                   </span>
-                                  {item.isExtracting ? (
+                                  {item.isWatermarking && (
+                                    <span className="inline-flex items-center gap-1 text-[11px] text-[#1665B8] font-medium">
+                                      <Loader2 className="w-3 h-3 animate-spin" />
+                                      Menambahkan watermark...
+                                    </span>
+                                  )}
+                                  {item.isExtracting && (
                                     <span className="inline-flex items-center gap-1 text-[11px] text-[#1665B8] font-medium">
                                       <Loader2 className="w-3 h-3 animate-spin" />
                                       Membaca data screenshot...
                                     </span>
-                                  ) : (
+                                  )}
+                                  {!item.isWatermarking && !item.isExtracting && !item.watermarkError && (
                                     <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5">
                                       <span className="text-[11px] text-emerald-700 font-medium">
                                         Cek / sesuaikan data eviden
@@ -539,6 +683,11 @@ const handleCameraCapture = (capturedFile) => {
                                         <span>Lihat Foto</span>
                                       </button>
                                     </div>
+                                  )}
+                                  {item.watermarkError && (
+                                    <span className="block text-[11px] text-rose-600">
+                                      {item.watermarkError}
+                                    </span>
                                   )}
                                 </div>
                               </div>
