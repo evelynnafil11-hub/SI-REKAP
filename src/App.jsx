@@ -22,8 +22,8 @@ import {
 } from 'lucide-react';
 import CameraModal from './components/CameraModal';
 
-const EVIDEN_FORM_ACTION_URL =
-  'https://docs.google.com/forms/d/e/1FAIpQLScNW-vwlaPLm0l5wyGr9WcIycmpS8MxH1iRJG9TFdV4S4IsEw/formResponse';
+const EVIDEN_FORM_VIEW_URL =
+  'https://docs.google.com/forms/d/e/1FAIpQLScNW-vwlaPLm0l5wyGr9WcIycmpS8MxH1iRJG9TFdV4S4IsEw/viewform';
 const EVIDEN_UNIT_DEFAULT = 'UP3 KEDIRI - ULP TULUNGAGUNG';
 const DAFTAR_NAMA_PETUGAS = [
   'ABDI GOGOT',
@@ -111,7 +111,7 @@ function dariInputDateISO(isoStr) {
   return `${mm}/${dd}/${yyyy}`;
 }
 
-async function submitEvidenToGoogleForm({
+function buatTautanEvidenGoogleForm({
   unit = EVIDEN_UNIT_DEFAULT,
   username = '',
   rating = '5',
@@ -140,14 +140,8 @@ async function submitEvidenToGoogleForm({
 
   params.append('entry.1644608676', reviewText || '');
 
-  await fetch(EVIDEN_FORM_ACTION_URL, {
-    method: 'POST',
-    mode: 'no-cors',
-    headers: {
-      'Content-Type': 'application/x-www-form-urlencoded',
-    },
-    body: params.toString(),
-  });
+  params.append('usp', 'pp_url');
+  return `${EVIDEN_FORM_VIEW_URL}?${params.toString()}`;
 }
 
 async function ekstrakDataScreenshot(imageBase64) {
@@ -176,6 +170,7 @@ export default function App() {
 
   const [modalMessage, setModalMessage] = useState(null);
   const [modalType, setModalType] = useState('success');
+  const [evidenFormLinks, setEvidenFormLinks] = useState([]);
 
   const [previewImage, setPreviewImage] = useState(null);
 
@@ -343,8 +338,7 @@ const handleCameraCapture = (capturedFile) => {
     setUploadProgress({ current: 0, total: totalFiles });
     const cleanName = namaPetugas.trim().toUpperCase();
 
-    let formSentCount = 0;
-    let formFailedCount = 0;
+    const formLinks = [];
 
     try {
       for (let i = 0; i < totalFiles; i++) {
@@ -372,36 +366,31 @@ const handleCameraCapture = (capturedFile) => {
           item.reviewText.trim();
 
         if (hasEvidenData) {
-          try {
-            await submitEvidenToGoogleForm({
+          formLinks.push({
+            label: `Data eviden foto #${i + 1}`,
+            url: buatTautanEvidenGoogleForm({
               unit: EVIDEN_UNIT_DEFAULT,
               username: item.username,
               rating: item.rating || '5',
               reviewDate: item.reviewDate,
               reviewTime: item.reviewTime,
               reviewText: item.reviewText,
-            });
-            formSentCount += 1;
-          } catch (formErr) {
-            console.error('Gagal kirim ke Google Form eviden:', formErr);
-            formFailedCount += 1;
-          }
+            }),
+          });
         }
       }
 
       setLoading(false);
       setUploadProgress({ current: 0, total: 0 });
       setModalType('success');
-
-      const evidenInfo =
-        formSentCount > 0
-          ? ` ${formSentCount} data eviden rating juga diteruskan ke Google Form${
-              formFailedCount > 0 ? ` (${formFailedCount} gagal)` : ''
-            }.`
-          : '';
+      setEvidenFormLinks(formLinks);
 
       setModalMessage(
-        `${totalFiles} foto lapangan atas nama ${cleanName} berhasil disimpan ke Google Drive dan direkap otomatis ke Google Sheets!${evidenInfo}`
+        `${totalFiles} foto lapangan atas nama ${cleanName} berhasil dikirim ke Drive/Sheets.${
+          formLinks.length > 0
+            ? ` ${formLinks.length} data ulasan sudah diisi otomatis pada tautan Google Form, tetapi belum disubmit. Buka setiap tautan, tambahkan foto teknisi, lalu tekan Kirim di Google Form.`
+            : ''
+        }`
       );
       setSelectedFiles([]);
       setNamaPetugas('');
@@ -410,6 +399,7 @@ const handleCameraCapture = (capturedFile) => {
       setLoading(false);
       setUploadProgress({ current: 0, total: 0 });
       setModalType('error');
+      setEvidenFormLinks([]);
       setModalMessage('Terjadi kesalahan saat mengirim data: ' + err.toString());
     }
   };
@@ -1041,15 +1031,38 @@ const handleCameraCapture = (capturedFile) => {
             </div>
             <div>
               <h3 className="text-lg font-bold text-slate-800">
-                {modalType === 'success' ? 'Berhasil Dikirim' : 'Perhatian'}
+                {modalType === 'success'
+                  ? evidenFormLinks.length > 0
+                    ? 'Foto Berhasil Diunggah'
+                    : 'Berhasil Dikirim'
+                  : 'Perhatian'}
               </h3>
               <p className="text-xs sm:text-sm text-slate-600 mt-1.5 leading-relaxed">
                 {modalMessage}
               </p>
             </div>
+            {evidenFormLinks.length > 0 && (
+              <div className="space-y-2 text-left">
+                {evidenFormLinks.map((formLink) => (
+                  <a
+                    key={formLink.url}
+                    href={formLink.url}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="flex items-center justify-between gap-2 rounded-xl border border-blue-100 bg-blue-50 px-3 py-2.5 text-sm font-semibold text-[#1665B8] hover:bg-blue-100"
+                  >
+                    <span>{formLink.label} — tambah foto teknisi</span>
+                    <ExternalLink className="w-4 h-4 flex-shrink-0" />
+                  </a>
+                ))}
+              </div>
+            )}
             <button
               type="button"
-              onClick={() => setModalMessage(null)}
+              onClick={() => {
+                setModalMessage(null);
+                setEvidenFormLinks([]);
+              }}
               className="w-full bg-[#1665B8] hover:bg-[#0F5298] text-white font-semibold py-2.5 px-4 rounded-xl text-sm transition-colors"
             >
               Tutup
