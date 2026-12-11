@@ -36,7 +36,7 @@ export function drawPhotoWatermark(ctx, width, height, { timestamp, address, coo
     : 'GPS: Koordinat tidak tersedia';
   const locationLine = `Lokasi: ${address}`;
 
-  const fontSize = Math.max(16, Math.round(width * 0.022));
+  const fontSize = Math.max(18, Math.round(width * 0.025));
   const lineHeight = Math.round(fontSize * 1.4);
   const padding = Math.round(fontSize * 0.9);
   const boxMaxWidth = width - padding * 2;
