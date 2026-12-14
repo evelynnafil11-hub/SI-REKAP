@@ -38,14 +38,16 @@ export function drawPhotoWatermark(ctx, width, height, { timestamp, address, coo
 
   const fontSize = Math.max(18, Math.round(width * 0.025));
   const lineHeight = Math.round(fontSize * 1.4);
+  const timestampFontSize = Math.round(fontSize * 1.3);
+  const timestampLineHeight = Math.round(timestampFontSize * 1.4);
   const padding = Math.round(fontSize * 0.9);
   const boxMaxWidth = width - padding * 2;
 
   ctx.font = `600 ${fontSize}px sans-serif`;
 
   const wrappedLocation = wrapTextLines(ctx, locationLine, boxMaxWidth - padding * 2);
-  const allLines = [timestamp, ...wrappedLocation, coordLine];
-  const boxHeight = allLines.length * lineHeight + padding * 1.4;
+  const detailLines = [...wrappedLocation, coordLine];
+  const boxHeight = timestampLineHeight + detailLines.length * lineHeight + padding * 1.4;
   const boxY = height - boxHeight - padding;
 
   ctx.fillStyle = 'rgba(15, 23, 42, 0.68)';
@@ -55,8 +57,16 @@ export function drawPhotoWatermark(ctx, width, height, { timestamp, address, coo
 
   ctx.fillStyle = '#FFFFFF';
   ctx.textBaseline = 'top';
-  allLines.forEach((line, idx) => {
-    ctx.fillText(line, padding * 1.8, boxY + padding * 0.7 + idx * lineHeight);
+  ctx.font = `700 ${timestampFontSize}px sans-serif`;
+  ctx.fillText(timestamp, padding * 1.8, boxY + padding * 0.7);
+
+  ctx.font = `600 ${fontSize}px sans-serif`;
+  detailLines.forEach((line, idx) => {
+    ctx.fillText(
+      line,
+      padding * 1.8,
+      boxY + padding * 0.7 + timestampLineHeight + idx * lineHeight
+    );
   });
 }
 
