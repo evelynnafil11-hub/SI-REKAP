@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { createWatermarkedImageDataUrl } from './utils/photoWatermark';
 import {
   Upload,
@@ -163,6 +163,7 @@ export default function App() {
 
   const [namaPetugas, setNamaPetugas] = useState('');
   const [isNamaDropdownOpen, setIsNamaDropdownOpen] = useState(false);
+  const namaInputRef = useRef(null);
   const [selectedFiles, setSelectedFiles] = useState([]);
   const [isCameraOpen, setIsCameraOpen] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -170,7 +171,6 @@ export default function App() {
 
   const [modalMessage, setModalMessage] = useState(null);
   const [modalType, setModalType] = useState('success');
-  const [evidenFormLinks, setEvidenFormLinks] = useState([]);
 
   const [previewImage, setPreviewImage] = useState(null);
 
@@ -184,14 +184,16 @@ export default function App() {
   };
 
   const GAS_URL =
-    'https://script.google.com/macros/s/AKfycbxnkQlJoL0V55MhpdoW4oNaK1HRCS5aAUV8EMrswiBiR2nSOaVTuQDzbJDi_ShOaXAK/exec';
+    'https://script.google.com/macros/s/AKfycbwoYMhiWTRvSEViHeSxfpFcqatgVQTbIhLdUDTq8DDFN9zl8pGrfmVO5yygQOAomA_r/exec';
   const GOOGLE_SHEETS_URL =
     'https://docs.google.com/spreadsheets/d/1hPqeWYXWN6kJXHBhDHPhRoDEt-B5RTOWgIeDRDhThOw/edit?usp=sharing';
   const GOOGLE_DRIVE_URL =
     'https://drive.google.com/drive/folders/1gIt1Suh_QBwrV14n2x_VZh7oM1mxC8Zn?usp=sharing';
   const filteredNamaPetugas = DAFTAR_NAMA_PETUGAS.filter((nama) =>
-    nama.toLocaleLowerCase('id-ID').startsWith(namaPetugas.trim().toLocaleLowerCase('id-ID'))
+    nama.toLocaleLowerCase('id-ID').includes(namaPetugas.trim().toLocaleLowerCase('id-ID'))
   );
+
+  const isNamaPetugasValid = DAFTAR_NAMA_PETUGAS.includes(namaPetugas.trim());
 
   const processImageFile = (file, options = {}) => {
     const { skipExtract = false, addWatermark = false } = options;
@@ -315,6 +317,14 @@ const handleCameraCapture = (capturedFile) => {
       return;
     }
 
+    if (!isNamaPetugasValid) {
+      setModalType('error');
+      setModalMessage('Pilih nama petugas dari daftar yang tersedia.');
+      setIsNamaDropdownOpen(true);
+      namaInputRef.current?.focus();
+      return;
+    }
+
     if (selectedFiles.length === 0) {
       setModalType('error');
       setModalMessage('Silakan pilih atau ambil minimal satu foto dokumentasi!');
@@ -338,18 +348,35 @@ const handleCameraCapture = (capturedFile) => {
     setUploadProgress({ current: 0, total: totalFiles });
     const cleanName = namaPetugas.trim().toUpperCase();
 
-    const formLinks = [];
+    let queuedEvidenCount = 0;
 
     try {
       for (let i = 0; i < totalFiles; i++) {
         setUploadProgress({ current: i + 1, total: totalFiles });
         const item = selectedFiles[i];
+        const eviden = {
+          unit: EVIDEN_UNIT_DEFAULT,
+          username: item.username,
+          rating: item.rating || '5',
+          reviewDate: item.reviewDate,
+          reviewTime: item.reviewTime,
+          reviewText: item.reviewText,
+          formUrl: buatTautanEvidenGoogleForm({
+            unit: EVIDEN_UNIT_DEFAULT,
+            username: item.username,
+            rating: item.rating || '5',
+            reviewDate: item.reviewDate,
+            reviewTime: item.reviewTime,
+            reviewText: item.reviewText,
+          }),
+        };
 
         const payload = {
           token: 'pln-sirekap-2026-a8F3kL9pQ2xZ7mN4vB6c',
           nama: cleanName,
           filename: `${cleanName}_${Date.now()}_${i + 1}.jpg`,
           filedata: item.previewUrl,
+          eviden,
         };
 
         await fetch(GAS_URL, {
@@ -359,38 +386,15 @@ const handleCameraCapture = (capturedFile) => {
           body: JSON.stringify(payload),
         });
 
-        const hasEvidenData =
-          item.username.trim() ||
-          item.reviewDate.trim() ||
-          item.reviewTime.trim() ||
-          item.reviewText.trim();
-
-        if (hasEvidenData) {
-          formLinks.push({
-            label: `Data eviden foto #${i + 1}`,
-            url: buatTautanEvidenGoogleForm({
-              unit: EVIDEN_UNIT_DEFAULT,
-              username: item.username,
-              rating: item.rating || '5',
-              reviewDate: item.reviewDate,
-              reviewTime: item.reviewTime,
-              reviewText: item.reviewText,
-            }),
-          });
-        }
+        queuedEvidenCount += 1;
       }
 
       setLoading(false);
       setUploadProgress({ current: 0, total: 0 });
       setModalType('success');
-      setEvidenFormLinks(formLinks);
 
       setModalMessage(
-        `${totalFiles} foto lapangan atas nama ${cleanName} berhasil dikirim ke Drive/Sheets.${
-          formLinks.length > 0
-            ? ` ${formLinks.length} data ulasan sudah diisi otomatis pada tautan Google Form, tetapi belum disubmit. Buka setiap tautan, tambahkan foto teknisi, lalu tekan Kirim di Google Form.`
-            : ''
-        }`
+        `${totalFiles} foto lapangan atas nama ${cleanName} sudah dikirim untuk disimpan ke Drive/Sheets. ${queuedEvidenCount} foto masuk ke antrean Google Sheets untuk diproses admin. Petugas tidak perlu membuka Google Form.`
       );
       setSelectedFiles([]);
       setNamaPetugas('');
@@ -399,7 +403,6 @@ const handleCameraCapture = (capturedFile) => {
       setLoading(false);
       setUploadProgress({ current: 0, total: 0 });
       setModalType('error');
-      setEvidenFormLinks([]);
       setModalMessage('Terjadi kesalahan saat mengirim data: ' + err.toString());
     }
   };
@@ -513,6 +516,7 @@ const handleCameraCapture = (capturedFile) => {
                       <User className="w-5 h-5" />
                     </div>
                     <input
+                      ref={namaInputRef}
                       type="text"
                       value={namaPetugas}
                       onFocus={() => setIsNamaDropdownOpen(true)}
@@ -528,7 +532,8 @@ const handleCameraCapture = (capturedFile) => {
                       aria-autocomplete="list"
                       aria-expanded={isNamaDropdownOpen}
                       aria-controls="nama-petugas-options"
-                      placeholder="Ketik nama lengkap petugas..."
+                      placeholder="Ketik atau pilih nama petugas..."
+                      autoComplete="off"
                       className="w-full pl-11 pr-4 py-3.5 bg-slate-50/70 border border-slate-200 rounded-2xl text-slate-800 font-medium placeholder:text-slate-400 placeholder:font-normal focus:bg-white focus:border-[#1665B8] focus:ring-4 focus:ring-blue-500/10 outline-none transition-all uppercase"
                     />
                     {isNamaDropdownOpen && (
@@ -555,10 +560,15 @@ const handleCameraCapture = (capturedFile) => {
                           ))
                         ) : (
                           <li className="px-4 py-2 text-sm text-slate-500">
-                            Tidak ada nama yang cocok.
+                            Nama tidak tersedia. Pilih dari daftar.
                           </li>
                         )}
                       </ul>
+                    )}
+                    {namaPetugas.trim() && !isNamaPetugasValid && (
+                      <p className="mt-2 text-xs font-medium text-red-600">
+                        Pilih nama dari daftar, tidak bisa input nama baru.
+                      </p>
                     )}
                   </div>
                 </div>
@@ -1031,38 +1041,15 @@ const handleCameraCapture = (capturedFile) => {
             </div>
             <div>
               <h3 className="text-lg font-bold text-slate-800">
-                {modalType === 'success'
-                  ? evidenFormLinks.length > 0
-                    ? 'Foto Berhasil Diunggah'
-                    : 'Berhasil Dikirim'
-                  : 'Perhatian'}
+                {modalType === 'success' ? 'Berhasil Dikirim' : 'Perhatian'}
               </h3>
               <p className="text-xs sm:text-sm text-slate-600 mt-1.5 leading-relaxed">
                 {modalMessage}
               </p>
             </div>
-            {evidenFormLinks.length > 0 && (
-              <div className="space-y-2 text-left">
-                {evidenFormLinks.map((formLink) => (
-                  <a
-                    key={formLink.url}
-                    href={formLink.url}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="flex items-center justify-between gap-2 rounded-xl border border-blue-100 bg-blue-50 px-3 py-2.5 text-sm font-semibold text-[#1665B8] hover:bg-blue-100"
-                  >
-                    <span>{formLink.label} — tambah foto teknisi</span>
-                    <ExternalLink className="w-4 h-4 flex-shrink-0" />
-                  </a>
-                ))}
-              </div>
-            )}
             <button
               type="button"
-              onClick={() => {
-                setModalMessage(null);
-                setEvidenFormLinks([]);
-              }}
+              onClick={() => setModalMessage(null)}
               className="w-full bg-[#1665B8] hover:bg-[#0F5298] text-white font-semibold py-2.5 px-4 rounded-xl text-sm transition-colors"
             >
               Tutup
