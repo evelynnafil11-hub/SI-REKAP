@@ -1,5 +1,5 @@
 import React, { useRef, useState } from 'react';
-import { createWatermarkedImageDataUrl } from './utils/photoWatermark';
+import { createWatermarkedImageDataUrl, extractTimeFromWatermarkTimestamp } from './utils/photoWatermark';
 import {
   Upload,
   Camera,
@@ -19,13 +19,15 @@ import {
   KeyRound,
   Eye,
   ZoomIn,
+  UserPlus,
+  Trash2,
 } from 'lucide-react';
 import CameraModal from './components/CameraModal';
 
 const EVIDEN_FORM_VIEW_URL =
   'https://docs.google.com/forms/d/e/1FAIpQLScNW-vwlaPLm0l5wyGr9WcIycmpS8MxH1iRJG9TFdV4S4IsEw/viewform';
 const EVIDEN_UNIT_DEFAULT = 'UP3 KEDIRI - ULP TULUNGAGUNG';
-const DAFTAR_NAMA_PETUGAS = [
+const DAFTAR_NAMA_PETUGAS_DEFAULT = [
   'ABDI GOGOT',
   'ACHMAD TONI',
   'ADE PUTRO EKO ABU',
@@ -76,7 +78,27 @@ const DAFTAR_NAMA_PETUGAS = [
   'DIO',
   'DENI',
   'IMAN',
-].sort((a, b) => a.localeCompare(b, 'id-ID'));
+];
+const PETUGAS_STORAGE_KEY = 'sirekap_daftar_nama_petugas';
+
+function normalisasiNamaPetugas(nama) {
+  return (nama || '').trim().replace(/\s+/g, ' ').toUpperCase();
+}
+
+function muatDaftarNamaPetugas() {
+  let tambahan = [];
+  try {
+    const raw = localStorage.getItem(PETUGAS_STORAGE_KEY);
+    const parsed = raw ? JSON.parse(raw) : [];
+    if (Array.isArray(parsed)) tambahan = parsed;
+  } catch {
+    tambahan = [];
+  }
+  const merged = [...DAFTAR_NAMA_PETUGAS_DEFAULT, ...tambahan]
+    .map(normalisasiNamaPetugas)
+    .filter(Boolean);
+  return Array.from(new Set(merged)).sort((a, b) => a.localeCompare(b, 'id-ID'));
+}
 
 function pecahTanggalEviden(dateStr) {
   const [mm, dd, yyyy] = (dateStr || '').split('/');
@@ -177,6 +199,9 @@ export default function App() {
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [loginError, setLoginError] = useState('');
+  const [daftarNamaPetugas, setDaftarNamaPetugas] = useState(() => muatDaftarNamaPetugas());
+  const [namaPetugasBaru, setNamaPetugasBaru] = useState('');
+  const [pesanAdmin, setPesanAdmin] = useState(null);
 
   const ADMIN_CREDENTIALS = {
     username: 'admin-sirekap',
@@ -189,14 +214,14 @@ export default function App() {
     'https://docs.google.com/spreadsheets/d/1hPqeWYXWN6kJXHBhDHPhRoDEt-B5RTOWgIeDRDhThOw/edit?usp=sharing';
   const GOOGLE_DRIVE_URL =
     'https://drive.google.com/drive/folders/1gIt1Suh_QBwrV14n2x_VZh7oM1mxC8Zn?usp=sharing';
-  const filteredNamaPetugas = DAFTAR_NAMA_PETUGAS.filter((nama) =>
+  const filteredNamaPetugas = daftarNamaPetugas.filter((nama) =>
     nama.toLocaleLowerCase('id-ID').includes(namaPetugas.trim().toLocaleLowerCase('id-ID'))
   );
 
-  const isNamaPetugasValid = DAFTAR_NAMA_PETUGAS.includes(namaPetugas.trim());
+  const isNamaPetugasValid = daftarNamaPetugas.includes(normalisasiNamaPetugas(namaPetugas));
 
   const processImageFile = (file, options = {}) => {
-    const { skipExtract = false, addWatermark = false } = options;
+    const { skipExtract = false, addWatermark = false, watermarkTime: presetWatermarkTime = '' } = options;
     const reader = new FileReader();
     reader.onloadend = async () => {
       const fileId = `${Date.now()}-${Math.random().toString(36).substring(2, 9)}`;
@@ -214,23 +239,35 @@ export default function App() {
           username: '',
           rating: '5',
           reviewDate: '',
-          reviewTime: '',
+          // Untuk foto kamera: jam langsung dari watermark desain sendiri (meta kamera).
+          // Untuk foto upload: akan diisi saat watermark kita selesai dibuat.
+          reviewTime: presetWatermarkTime || '',
+          watermarkTime: presetWatermarkTime || '', // sumber jam utama: watermark desain sendiri
           reviewText: '',
         },
       ]);
 
       if (addWatermark) {
         // Keep AI extraction on the original image so the watermark cannot cover rating text.
+        // Waktu diambil dari hasil watermark yang kita generate sendiri (bukan dari sumber lain).
         createWatermarkedImageDataUrl(file)
-          .then((watermarkedImage) =>
+          .then(({ dataUrl: watermarkedImage, timestamp }) => {
+            const watermarkTime = extractTimeFromWatermarkTimestamp(timestamp);
             setSelectedFiles((prev) =>
               prev.map((item) =>
                 item.id === fileId
-                  ? { ...item, previewUrl: watermarkedImage, isWatermarking: false }
+                  ? {
+                      ...item,
+                      previewUrl: watermarkedImage,
+                      isWatermarking: false,
+                      watermarkTime,
+                      // Untuk foto upload (pakai watermark desain sendiri), jam diisi dari watermark kita.
+                      reviewTime: watermarkTime || item.reviewTime,
+                    }
                   : item
               )
-            )
-          )
+            );
+          })
           .catch((err) => {
             console.error('Pemberian watermark gagal:', err);
             setSelectedFiles((prev) =>
@@ -252,19 +289,21 @@ export default function App() {
       try {
         const hasil = await ekstrakDataScreenshot(base64Url);
         setSelectedFiles((prev) =>
-          prev.map((item) =>
-            item.id === fileId
-              ? {
-                  ...item,
-                  isExtracting: false,
-                  username: hasil.username || '',
-                  rating: hasil.rating ? String(hasil.rating) : '5',
-                  reviewDate: hasil.reviewDate || '',
-                  reviewTime: hasil.reviewTime || '',
-                  reviewText: hasil.reviewText || '',
-                }
-              : item
-          )
+          prev.map((item) => {
+            if (item.id !== fileId) return item;
+            // Sumber jam/waktu utama: watermark desain sendiri (bukan hasil ekstraksi/ sumber lain).
+            // Hasil ekstraksi hanya dipakai sebagai fallback bila watermarkTime belum tersedia.
+            const finalReviewTime = item.watermarkTime || hasil.reviewTime || item.reviewTime || '';
+            return {
+              ...item,
+              isExtracting: false,
+              username: hasil.username || '',
+              rating: hasil.rating ? String(hasil.rating) : '5',
+              reviewDate: hasil.reviewDate || '',
+              reviewTime: finalReviewTime,
+              reviewText: hasil.reviewText || '',
+            };
+          })
         );
       } catch (err) {
         console.error('Ekstraksi gagal:', err);
@@ -288,8 +327,8 @@ export default function App() {
     e.target.value = '';
   };
 
-const handleCameraCapture = (capturedFile) => {
-  processImageFile(capturedFile, { skipExtract: false });
+const handleCameraCapture = (capturedFile, meta = {}) => {
+  processImageFile(capturedFile, { skipExtract: false, watermarkTime: meta.watermarkTime || '' });
 };
 
   const handleUpdateFileField = (idToUpdate, field, value) => {
@@ -416,10 +455,51 @@ const handleCameraCapture = (capturedFile) => {
       setLoginError('');
       setUsername('');
       setPassword('');
+      setPesanAdmin(null);
       setActiveView('admin');
     } else {
       setLoginError('Username atau password admin tidak sesuai.');
     }
+  };
+
+  const handleTambahPetugas = (e) => {
+    e.preventDefault();
+    const namaBaru = normalisasiNamaPetugas(namaPetugasBaru);
+    if (!namaBaru) {
+      setPesanAdmin({ type: 'error', text: 'Nama petugas baru tidak boleh kosong.' });
+      return;
+    }
+    if (daftarNamaPetugas.includes(namaBaru)) {
+      setPesanAdmin({ type: 'error', text: 'Nama petugas sudah ada di daftar.' });
+      return;
+    }
+    const next = [...daftarNamaPetugas, namaBaru].sort((a, b) => a.localeCompare(b, 'id-ID'));
+    setDaftarNamaPetugas(next);
+    try {
+      const tambahan = next.filter((n) => !DAFTAR_NAMA_PETUGAS_DEFAULT.map(normalisasiNamaPetugas).includes(n));
+      localStorage.setItem(PETUGAS_STORAGE_KEY, JSON.stringify(tambahan));
+    } catch {
+      // abaikan jika storage tidak tersedia
+    }
+    setNamaPetugasBaru('');
+    setPesanAdmin({ type: 'success', text: `Petugas "${namaBaru}" berhasil ditambahkan.` });
+  };
+
+  const handleHapusPetugas = (nama) => {
+    const isDefault = DAFTAR_NAMA_PETUGAS_DEFAULT.map(normalisasiNamaPetugas).includes(nama);
+    if (isDefault) {
+      setPesanAdmin({ type: 'error', text: 'Nama bawaan sistem tidak bisa dihapus dari sini.' });
+      return;
+    }
+    const next = daftarNamaPetugas.filter((n) => n !== nama);
+    setDaftarNamaPetugas(next);
+    try {
+      const tambahan = next.filter((n) => !DAFTAR_NAMA_PETUGAS_DEFAULT.map(normalisasiNamaPetugas).includes(n));
+      localStorage.setItem(PETUGAS_STORAGE_KEY, JSON.stringify(tambahan));
+    } catch {
+      // abaikan
+    }
+    setPesanAdmin({ type: 'success', text: `Petugas "${nama}" dihapus.` });
   };
 
   const handleLogout = () => {
@@ -971,6 +1051,64 @@ const handleCameraCapture = (capturedFile) => {
                   </div>
                   <ExternalLink className="w-5 h-5 text-[#1665B8] group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-transform" />
                 </a>
+
+                <div className="rounded-2xl border border-amber-200 bg-amber-50/40 p-5">
+                  <div className="flex items-center gap-2 mb-1">
+                    <UserPlus className="w-4 h-4 text-amber-700" />
+                    <h3 className="font-bold text-slate-800">Daftar Nama Petugas</h3>
+                  </div>
+                  <p className="text-xs text-slate-500 mb-4">
+                    Tambah nama baru agar muncul di pilihan petugas. Nama tersimpan di browser ini.
+                  </p>
+
+                  {pesanAdmin && (
+                    <div className={`mb-3 rounded-lg px-3 py-2 text-xs font-medium ${pesanAdmin.type === 'success' ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-rose-50 text-rose-700 border border-rose-200'}`}>
+                      {pesanAdmin.text}
+                    </div>
+                  )}
+
+                  <form onSubmit={handleTambahPetugas} className="flex gap-2 mb-4">
+                    <input
+                      type="text"
+                      value={namaPetugasBaru}
+                      onChange={(e) => setNamaPetugasBaru(e.target.value)}
+                      placeholder="Nama petugas baru..."
+                      className="flex-1 min-w-0 px-3 py-2.5 bg-white border border-slate-200 rounded-xl text-sm text-slate-800 focus:border-[#1665B8] focus:ring-4 focus:ring-blue-500/10 outline-none uppercase"
+                    />
+                    <button
+                      type="submit"
+                      className="inline-flex items-center gap-1.5 bg-[#1665B8] hover:bg-[#0F5298] text-white font-semibold px-4 py-2.5 rounded-xl text-sm transition-colors shrink-0"
+                    >
+                      <UserPlus className="w-4 h-4" />
+                      <span>Tambah</span>
+                    </button>
+                  </form>
+
+                  <div className="max-h-56 overflow-y-auto rounded-xl border border-slate-200 bg-white divide-y divide-slate-100">
+                    {daftarNamaPetugas.map((nama) => {
+                      const isDefault = DAFTAR_NAMA_PETUGAS_DEFAULT.map(normalisasiNamaPetugas).includes(nama);
+                      return (
+                        <div key={nama} className="flex items-center justify-between gap-2 px-3 py-2">
+                          <span className="text-xs font-medium text-slate-700 truncate">{nama}</span>
+                          {isDefault ? (
+                            <span className="text-[10px] text-slate-400 shrink-0">bawaan</span>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => handleHapusPetugas(nama)}
+                              className="inline-flex items-center gap-1 text-[11px] text-rose-600 hover:text-rose-700 hover:underline shrink-0"
+                              title="Hapus nama ini"
+                            >
+                              <Trash2 className="w-3 h-3" />
+                              <span>Hapus</span>
+                            </button>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                  <p className="mt-2 text-[11px] text-slate-500">Total: {daftarNamaPetugas.length} petugas</p>
+                </div>
               </div>
             </div>
           )}

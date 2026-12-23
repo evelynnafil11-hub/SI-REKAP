@@ -12,6 +12,14 @@ export function formatPhotoTimestamp(date = new Date()) {
   return `${tanggal} • ${jam} WIB`;
 }
 
+// Ambil "HH:mm" dari timestamp watermark kita (format: "16 Desember 2026 • 08:43:54 WIB")
+export function extractTimeFromWatermarkTimestamp(timestamp = '') {
+  if (typeof timestamp !== 'string') return '';
+  const match = timestamp.match(/(\d{2}):(\d{2})(?::\d{2})?/);
+  if (!match) return '';
+  return `${match[1]}:${match[2]}`;
+}
+
 function wrapTextLines(ctx, text, maxWidth) {
   const words = text.split(' ');
   const lines = [];
@@ -36,37 +44,73 @@ export function drawPhotoWatermark(ctx, width, height, { timestamp, address, coo
     : 'GPS: Koordinat tidak tersedia';
   const locationLine = `Lokasi: ${address}`;
 
-  const fontSize = Math.max(18, Math.round(width * 0.025));
-  const lineHeight = Math.round(fontSize * 1.4);
-  const timestampFontSize = Math.round(fontSize * 1.3);
-  const timestampLineHeight = Math.round(timestampFontSize * 1.4);
-  const padding = Math.round(fontSize * 0.9);
+  const baseFontSize = Math.max(16, Math.round(width * 0.022));
+  const detailFontSize = baseFontSize;
+  const detailLineHeight = Math.round(detailFontSize * 1.45);
+  const dateFontSize = Math.round(baseFontSize * 1.15);
+  const dateLineHeight = Math.round(dateFontSize * 1.4);
+  const timeFontSize = Math.round(baseFontSize * 3.4);
+  const padding = Math.round(baseFontSize * 0.9);
   const boxMaxWidth = width - padding * 2;
+  const textMaxWidth = boxMaxWidth - padding * 2;
+  const [dateText, timeText = timestamp] = timestamp.split(' • ');
 
-  ctx.font = `600 ${fontSize}px sans-serif`;
+  // Bungkus teks detail/lokasi sesuai lebar box
+  ctx.font = `500 ${detailFontSize}px sans-serif`;
+  const wrappedLocation = wrapTextLines(ctx, locationLine, textMaxWidth);
 
-  const wrappedLocation = wrapTextLines(ctx, locationLine, boxMaxWidth - padding * 2);
+  // Siapkan tanggal
+  ctx.font = `600 ${dateFontSize}px sans-serif`;
+  const wrappedDate = dateText ? wrapTextLines(ctx, dateText, textMaxWidth) : [];
+
+  // Jadikan waktu sebagai elemen paling besar (hero), dengan penyesuaian jika terlalu lebar
+  ctx.font = `700 ${timeFontSize}px sans-serif`;
+  const measuredTimeWidth = ctx.measureText(timeText).width;
+  const fittedTimeFontSize = measuredTimeWidth > textMaxWidth
+    ? Math.max(Math.round(baseFontSize * 1.8), Math.floor(timeFontSize * (textMaxWidth / measuredTimeWidth)))
+    : timeFontSize;
+  const timeLineHeight = Math.round(fittedTimeFontSize * 1.15);
+
   const detailLines = [...wrappedLocation, coordLine];
-  const boxHeight = timestampLineHeight + detailLines.length * lineHeight + padding * 1.4;
+  const gapAfterTime = Math.round(baseFontSize * 0.25);
+  const gapAfterDate = Math.round(baseFontSize * 0.2);
+  const boxHeight =
+    padding * 1.4 +
+    timeLineHeight +
+    gapAfterTime +
+    wrappedDate.length * dateLineHeight +
+    gapAfterDate +
+    detailLines.length * detailLineHeight;
   const boxY = height - boxHeight - padding;
 
-  ctx.fillStyle = 'rgba(15, 23, 42, 0.68)';
+  // Latar belakang watermark
+  ctx.fillStyle = 'rgba(15, 23, 42, 0.72)';
   ctx.beginPath();
   ctx.roundRect(padding, boxY, boxMaxWidth, boxHeight, 12);
   ctx.fill();
 
+  // Teks watermark: WAKTU paling besar, lalu tanggal, lalu lokasi/detail
   ctx.fillStyle = '#FFFFFF';
   ctx.textBaseline = 'top';
-  ctx.font = `700 ${timestampFontSize}px sans-serif`;
-  ctx.fillText(timestamp, padding * 1.8, boxY + padding * 0.7);
+  const textX = padding * 1.8;
+  let textY = boxY + padding * 0.7;
 
-  ctx.font = `600 ${fontSize}px sans-serif`;
-  detailLines.forEach((line, idx) => {
-    ctx.fillText(
-      line,
-      padding * 1.8,
-      boxY + padding * 0.7 + timestampLineHeight + idx * lineHeight
-    );
+  ctx.font = `700 ${fittedTimeFontSize}px sans-serif`;
+  ctx.fillText(timeText, textX, textY);
+  textY += timeLineHeight + gapAfterTime;
+
+  ctx.font = `600 ${dateFontSize}px sans-serif`;
+  wrappedDate.forEach((line) => {
+    ctx.fillText(line, textX, textY);
+    textY += dateLineHeight;
+  });
+  textY += gapAfterDate;
+
+  ctx.font = `500 ${detailFontSize}px sans-serif`;
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.92)';
+  detailLines.forEach((line) => {
+    ctx.fillText(line, textX, textY);
+    textY += detailLineHeight;
   });
 }
 
@@ -144,13 +188,17 @@ export async function createWatermarkedImageDataUrl(file) {
     const ctx = canvas.getContext('2d');
     if (!ctx) throw new Error('Browser tidak dapat memproses watermark foto.');
 
+    const timestamp = formatPhotoTimestamp();
     ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
     drawPhotoWatermark(ctx, canvas.width, canvas.height, {
-      timestamp: formatPhotoTimestamp(),
+      timestamp,
       ...location,
     });
 
-    return canvas.toDataURL('image/jpeg', 0.88);
+    return {
+      dataUrl: canvas.toDataURL('image/jpeg', 0.88),
+      timestamp,
+    };
   } finally {
     URL.revokeObjectURL(imageUrl);
   }

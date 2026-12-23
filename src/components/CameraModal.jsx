@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { drawPhotoWatermark, formatPhotoTimestamp } from '../utils/photoWatermark';
+import { drawPhotoWatermark, formatPhotoTimestamp, extractTimeFromWatermarkTimestamp } from '../utils/photoWatermark';
 
 export default function CameraModal({ isOpen, onClose, onCapture }) {
   const videoRef = useRef(null);
@@ -152,9 +152,10 @@ export default function CameraModal({ isOpen, onClose, onCapture }) {
       ctx.drawImage(video, 0, 0, width, height);
     }
 
-    // Siapkan isi watermark
+    // Siapkan isi watermark (waktu dari watermark desain sendiri)
+    const timestamp = formatTimestamp();
     drawPhotoWatermark(ctx, width, height, {
-      timestamp: formatTimestamp(),
+      timestamp,
       address,
       coords,
     });
@@ -166,7 +167,8 @@ export default function CameraModal({ isOpen, onClose, onCapture }) {
 
         const fileName = `eviden-kamera-${Date.now()}.jpg`;
         const file = new File([blob], fileName, { type: 'image/jpeg' });
-        onCapture(file);
+        // Kirim juga waktu watermark agar automation pakai jam dari watermark desain sendiri
+        onCapture(file, { watermarkTime: extractTimeFromWatermarkTimestamp(timestamp), timestamp });
         onClose();
       },
       'image/jpeg',
@@ -217,9 +219,19 @@ export default function CameraModal({ isOpen, onClose, onCapture }) {
               />
 
               {/* Overlay info waktu & lokasi secara live */}
-              <div className="absolute bottom-3 left-3 right-3 rounded-xl bg-slate-900/70 px-3.5 py-2.5 text-xs text-white backdrop-blur-xs">
-                <p className="font-semibold">{nowText}</p>
-                <p className="mt-0.5 line-clamp-2 text-slate-200">{address}</p>
+              <div className="absolute bottom-3 left-3 right-3 rounded-xl bg-slate-900/70 px-3.5 py-2.5 text-white backdrop-blur-xs">
+                {(() => {
+                  const [dateText, timeText = nowText] = nowText.split(' • ');
+                  return (
+                    <>
+                      <p className="text-2xl font-bold leading-none tracking-tight">{timeText}</p>
+                      {dateText && (
+                        <p className="mt-1 text-xs font-semibold text-slate-100">{dateText}</p>
+                      )}
+                    </>
+                  );
+                })()}
+                <p className="mt-1 line-clamp-2 text-[11px] text-slate-200">{address}</p>
                 {coords && (
                   <p className="mt-0.5 text-[11px] text-slate-300">
                     GPS: {coords.latitude.toFixed(6)}, {coords.longitude.toFixed(6)}
